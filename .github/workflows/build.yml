@@ -1,9 +1,11 @@
 
-name: Build MotionX APK
+name: MotionX Android Build
 
 on:
   push:
-    branches: [main, master]
+    branches:
+      - main
+      - master
   pull_request:
   workflow_dispatch:
 
@@ -12,51 +14,76 @@ permissions:
 
 jobs:
   build:
-    name: Build MotionX
+    name: Build MotionX APK
     runs-on: ubuntu-latest
 
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
     steps:
-      - name: Checkout
+      # 1. Download source code
+      - name: Checkout Source
         uses: actions/checkout@v4
 
-      - name: Setup JDK 17
+      # 2. Java 17
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK 34
+      # 3. Verify Android SDK
+      - name: Verify Android SDK
         run: |
-          sdkmanager "platforms;android-34" "build-tools;34.0.0"
-          yes | sdkmanager --licenses || true
+          echo "Checking Android SDK..."
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --version
 
+      # 4. Install required Android packages
+      - name: Install Android SDK Packages
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0"
+
+      # 5. Accept licenses
+      - name: Accept Android Licenses
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            --sdk_root="$ANDROID_HOME" --licenses || true
+
+      # 6. Install compatible Gradle
       - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Verify Project
-        working-directory: MotionX
+      # 7. Verify actual project directory
+      - name: Verify MotionX Project
         run: |
-          ls -la
-          test -f settings.gradle.kts
-          test -f app/build.gradle.kts
+          echo "Checking project..."
+          test -f MotionX/settings.gradle.kts
+          test -f MotionX/build.gradle.kts
+          test -f MotionX/app/build.gradle.kts
+          echo "MotionX project found!"
 
+      # 8. Run tests
       - name: Run Unit Tests
-        working-directory: MotionX
-        run: gradle testDebugUnitTest --no-daemon
+        run: gradle --project-dir MotionX testDebugUnitTest --no-daemon
 
+      # 9. Build Debug APK
       - name: Build Debug APK
-        working-directory: MotionX
-        run: gradle assembleDebug --no-daemon
+        run: gradle --project-dir MotionX assembleDebug --no-daemon
 
+      # 10. Build Release APK
       - name: Build Release APK
-        working-directory: MotionX
-        run: gradle assembleRelease --no-daemon
+        run: gradle --project-dir MotionX assembleRelease --no-daemon
 
+      # 11. Upload Debug APK
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
@@ -64,6 +91,7 @@ jobs:
           path: MotionX/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
+      # 12. Upload Release APK
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
